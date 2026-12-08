@@ -5,7 +5,7 @@ from __future__ import annotations
 import concurrent.futures
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from app.resilience import CellStateTransition
@@ -74,7 +74,7 @@ class CnsCellNotifier:
             "old_state": transition.old_state.value,
             "new_state": transition.new_state.value,
             "reason": transition.reason,
-            "emitted_at": datetime.now(timezone.utc).isoformat(),
+            "emitted_at": datetime.now(UTC).isoformat(),
         }
 
     def publish_transition(self, transition: CellStateTransition) -> str | None:
