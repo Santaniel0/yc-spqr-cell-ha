@@ -1,0 +1,23 @@
+cloud_id         = "<ваш-cloud-id>"
+folder_id        = "<ваш-folder-id>"
+prefix           = "spqr-cell"
+ssh_public_key   = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI... operator@host"
+ssh_allowed_cidr = "203.0.113.10/32" # Replace with your operator IP (<IP>/32); 0.0.0.0/0 is rejected
+
+# 3 shards (default): shard1 has 2 hosts in ru-central1-a/b (Multi-AZ HA),
+# shard2 (b) and shard3 (d) have 1 host each in lab mode (4 PG hosts + 3 SPQR INFRA hosts).
+# Set shard_count = 2 for tighter budgets/quotas, or enable_all_shards_ha = true for full production HA.
+shard_count          = 3
+enable_all_shards_ha = false
+
+# Strictly guaranteed host classes (burstable b1/b2/b3 are deprecated and unavailable).
+# Use c3-c2-m4 instead of s3-c2-m8 to halve MDB RAM quota requirements.
+spqr_preset_id = "s3-c2-m8"
+pg_preset_id   = "s3-c2-m8"
+
+# Compute Cloud application VM (ru-central1-a or ru-central1-d; network-hdd 20 GB avoids tight SSD quotas)
+app_vm_zone     = "ru-central1-a"
+vm_disk_type    = "network-hdd"
+vm_disk_size_gb = 20
+
+enable_cns_ymq = true

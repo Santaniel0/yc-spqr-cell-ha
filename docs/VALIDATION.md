@@ -1,0 +1,40 @@
+# Проверка реализации
+
+Проект: отказоустойчивая ячеистая архитектура на Yandex Managed Service for SPQR (Issue [#1277](https://github.com/yandex-cloud/docs/issues/1277)).
+
+Среда локальной проверки: Windows, Python 3.12 (`.venv`), Terraform 1.16.3, провайдер `yandex-cloud/yandex` 0.228.0, `hashicorp/random` 3.9.1, эталонное дерево `yandex-cloud/docs` коммита `2a674ee8`.
+
+## Выполнено локально
+
+| Проверка | Команда / инструмент | Результат |
+| --- | --- | --- |
+| Форматирование Terraform | `terraform fmt -check -recursive infra` | PASS |
+| Валидация схемы Terraform (провайдер `yandex` 0.228.0) | `terraform -chdir=infra init -backend=false` + `terraform -chdir=infra validate` | PASS (0 errors) |
+| Модульные, конкурентные и контрактные тесты Python | `pytest -q tests` | PASS (47 passed) |
+| Статический линтер Python | `ruff check app scripts tests` | PASS (0 errors) |
+| Аудит YFM-документации против `2a674ee8` | `python scripts/audit_yfm.py --repo <path>` | PASS (0 missing presets, 0 broken links/anchors, 0 CRLF, 0 `\n` in Mermaid) |
+
+### Что покрыто локальными тестами и аудитом провайдера
+
+* **Провайдер `yandex 0.228.0` и Terraform (`tests/test_infra_and_sql.py`):**
+  * Подтверждено по исходному коду провайдера `yandex 0.228.0`: `config.sharded_postgresql_config.infra.resources.disk_size` задается в **гигабайтах** (`datasize.ToBytes`).
+  * Устранены баги `yandex 0.228.0` protobuf enum filler: `default_route_behavior` и `default_target_session_attrs` убраны из `infra.router` (используются серверные дефолты Managed SPQR `BLOCK` и `READ_WRITE`).
+  * Добавлен выделенный админ-пользователь `spqr_admin` с `grants = ["admin"]` для TLS-доступа в `spqr-console`.
+  * Согласованы лимиты соединений (`connection_limit = "50"` на роутере, `conn_limit = 160` и `max_connections = 250` на шардах PG).
+  * Разделены 3 узких сервисных аккаунта CNS → YMQ (`cns-publisher` с `notifications.publisher`, `cns-to-ymq` с `ymq.writer`, `ymq-provisioner` с `ymq.admin` + `notifications.admin` + ресурсной `iam.serviceAccounts.user` на `cns-to-ymq`).
+  * Конфигурируемая ВМ приложения (`app_vm_zone = "ru-central1-a"`, `vm_disk_type = "network-hdd"`, `vm_disk_size_gb = 20`), `backend "local" {}`, запрет `0.0.0.0/0` в `ssh_allowed_cidr` и запрет burstable-классов `b1`/`b2`/`b3`.
+* **DSN и конфигурация (`tests/test_dsn_and_config.py`):** строгие проверки `target_session_attrs=read-write`, `sslmode=verify-full` + непустой `sslrootcert`, минимум 2 уникальных хоста в multi-host режиме, `load_balance_hosts in {"random", "disable"}`, `tcp_user_timeout=3000` + TCP keepalives, экранирование спецсимволов, границы всех числовых параметров `AppConfig`.
+* **Изоляция ячеек (`tests/test_resilience.py`):** epoch-guarded `CellCircuitBreaker` (защита от stale `CLOSED`-запросов и probe из прошлых эпох в `HALF_OPEN`), освобождение слота probe при `BaseException`, изоляция ошибок `on_transition` от `fn()`, многопоточное сравнение `NAIVE_MODE=true` vs `NAIVE_MODE=false`, идемпотентный retry.
+* **Приложение FastAPI (`tests/test_app_main.py`):** атомарный `swap_pool` под конкурентной нагрузкой, точная классификация `_is_transient_db_error` (исключены `PoolTimeout` и таймауты), клиентское суммирование строк в `/admin/scatter-count`, валидация `execute_on` и границ `tenant_id`.
+* **Контур уведомлений CNS → YMQ (`tests/test_cns_notifier.py`, `tests/test_load_and_chaos.py`):** `verify_ssl=True` по умолчанию, валидация `SQSServiceAccountId` и `ReturnSubscriptionArn=True` в `setup_cns.py`, нативный разбор сырого JSON Yandex CNS (и распаковка SNS-обертки `moto`) с мульти-poll в `read_ymq_alerts`, интерливированный `tenant_pool_for_cells` (ровно 20 RPS на ячейку каждую секунду при 60 RPS / 3 шардах).
+* **SQL и YFM (`tests/test_infra_and_sql.py`, `scripts/audit_yfm.py`):** `SET __spqr__reply_notice TO true;`, убывающий порядок `CREATE KEY RANGE`, все `{{ пресеты }}`, относительные ссылки, `#якоря`, `<br/>` в Mermaid, 0 CRLF.
+
+## Что НЕ проверялось локально и подлежит живому облачному прогону
+
+Локальные проверки и `moto` не заменяют живое испытание в Yandex Cloud. Перед подачей Ready PR необходимо:
+
+1. **Увеличение квот MDB в облаке:** текущие квоты тестового облака (`mdb.cpu.count = 2`, `mdb.memory.size = 16 ГБ`) недостаточны для запуска SPQR + PG. Требуется минимум `mdb.cpu.count >= 16`, `mdb.memory.size >= 64 ГБ`, `mdb.clusters.count >= 5`, `mdb.ssd.size >= 200 ГБ` (для 3 шардов на `s3-c2-m8`) либо `mdb.cpu.count >= 12`, `mdb.memory.size >= 24 ГБ` (для 2 шардов на `c3-c2-m4`).
+1. **Живой `terraform apply` и проверка `AddShard` с раздельными группами безопасности (`sg-spqr` + `sg-shard1..3`):** подтвердить время развертывания и работу `AddShard` с раздельными SG.
+1. **Живая настройка `spqr-console` под `spqr_admin`:** дословные ответы `CREATE DISTRIBUTION`, `ALTER DISTRIBUTION`, `CREATE KEY RANGE` и диагностических команд `SHOW`.
+1. **Пять живых экспериментов на стенде:** заполнить оставшиеся плейсхолдеры `[будет заполнено после живого прогона]` в YFM-руководстве фактическими замерами и создать `docs/CLOUD-RUN.md`.
+1. **Полная очистка:** `scripts/cleanup_cns.py` + `terraform destroy`, проверка пустых списков `yc`.

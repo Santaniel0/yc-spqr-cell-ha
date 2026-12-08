@@ -1,0 +1,78 @@
+#cloud-config
+users:
+  - name: ubuntu
+    groups: sudo
+    shell: /bin/bash
+    sudo: ['ALL=(ALL) NOPASSWD:ALL']
+    ssh_authorized_keys:
+      - ${ssh_public_key}
+
+package_update: true
+packages:
+  - python3-venv
+  - python3-pip
+  - postgresql-client
+  - curl
+  - jq
+
+write_files:
+  - path: /etc/spqr-cell/config.env.template
+    permissions: '0640'
+    owner: ubuntu:ubuntu
+    content: |
+      SPQR_HOSTS=${spqr_hosts}
+      SPQR_PORT=6432
+      SPQR_DBNAME=${db_name}
+      SPQR_USER=${db_user}
+      SPQR_PASSWORD=<export-from-terraform-output-db_password>
+      SPQR_SSLMODE=verify-full
+      SPQR_SSLROOTCERT=/home/ubuntu/.postgresql/root.crt
+      SPQR_TARGET_SESSION_ATTRS=read-write
+      SPQR_LOAD_BALANCE_HOSTS=random
+      SHARD_COUNT=${shard_count}
+      NAIVE_MODE=false
+      CONNECT_TIMEOUT_S=2
+      TCP_USER_TIMEOUT_MS=3000
+      STATEMENT_TIMEOUT_MS=1500
+      CELL_MAX_CONCURRENCY=8
+      CB_FAILURE_THRESHOLD=5
+      CB_OPEN_DURATION_S=10
+      CB_HALF_OPEN_MAX_PROBES=1
+      CNS_TOPIC_ARN=
+      CNS_ENDPOINT_URL=https://notifications.yandexcloud.net/
+      CNS_REGION=ru-central1
+      CNS_VERIFY_SSL=true
+      YMQ_QUEUE_URL=${ymq_queue_url}
+      CNS_SERVICE_ACCOUNT_ID=${cns_sa_id}
+      AWS_ACCESS_KEY_ID=
+      AWS_SECRET_ACCESS_KEY=
+
+  - path: /etc/systemd/system/spqr-cell-api.service
+    permissions: '0644'
+    content: |
+      [Unit]
+      Description=SPQR Fault-Tolerant Cell API
+      After=network-online.target
+      Wants=network-online.target
+
+      [Service]
+      Type=simple
+      User=ubuntu
+      WorkingDirectory=/opt/spqr-cell
+      EnvironmentFile=/etc/spqr-cell/app.env
+      ExecStart=/opt/spqr-cell/venv/bin/uvicorn app.main:create_app --factory --host 127.0.0.1 --port 8080
+      Restart=on-failure
+      RestartSec=2
+
+      [Install]
+      WantedBy=multi-user.target
+
+runcmd:
+  - mkdir -p /opt/spqr-cell /home/ubuntu/.postgresql /etc/spqr-cell
+  - curl -fsSL https://storage.yandexcloud.net/cloud-certs/RootCA.pem -o /home/ubuntu/.postgresql/root.crt
+  - chmod 0600 /home/ubuntu/.postgresql/root.crt
+  - chown -R ubuntu:ubuntu /opt/spqr-cell /home/ubuntu/.postgresql /etc/spqr-cell
+  - sudo -u ubuntu python3 -m venv /opt/spqr-cell/venv
+  - sudo -u ubuntu /opt/spqr-cell/venv/bin/pip install --upgrade pip
+  - sudo -u ubuntu /opt/spqr-cell/venv/bin/pip install "fastapi>=0.115,<1" "uvicorn[standard]>=0.32,<1" "psycopg[binary]>=3.2,<4" "psycopg-pool>=3.2,<4" "boto3>=1.35,<2" "httpx>=0.27,<1"
+  - systemctl daemon-reload
