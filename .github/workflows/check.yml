@@ -21,7 +21,7 @@ jobs:
       - name: Lint Python sources
         run: ruff check app scripts tests
       - name: Run unit and contract tests
-        run: pytest -q tests
+        run: python -m pytest -q tests
 
   terraform:
     runs-on: ubuntu-latest
