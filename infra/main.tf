@@ -1,8 +1,8 @@
 locals {
   zones = {
     a = { zone = "ru-central1-a", cidr = "10.20.1.0/24" }
-    b = { zone = "ru-central1-b", cidr = "10.20.2.0/24" }
     d = { zone = "ru-central1-d", cidr = "10.20.3.0/24" }
+    e = { zone = "ru-central1-e", cidr = "10.20.4.0/24" }
   }
 
   app_vm_az_key = {
@@ -11,18 +11,18 @@ locals {
   }[var.app_vm_zone]
 
   # Two-tier HA layout:
-  # - shard1 ALWAYS has 2 hosts in ru-central1-a and ru-central1-b (intra-shard HA failover demo)
+  # - shard1 ALWAYS has 2 hosts in ru-central1-a and ru-central1-e (intra-shard HA failover demo)
   # - shard2 and shard3 have 1 host in lab mode, or 2 hosts across AZs when enable_all_shards_ha = true
   all_shards = {
     shard1 = {
       primary_az   = "a"
-      secondary_az = "b"
+      secondary_az = "e"
       ha           = true
       key_from     = 1
       key_to       = 1000
     }
     shard2 = {
-      primary_az   = "b"
+      primary_az   = "e"
       secondary_az = "d"
       ha           = var.enable_all_shards_ha
       key_from     = 1001
@@ -44,13 +44,13 @@ locals {
 
   spqr_infra_fqdns = [
     yandex_mdb_sharded_postgresql_cluster.spqr.hosts["infra_a"].fqdn,
-    yandex_mdb_sharded_postgresql_cluster.spqr.hosts["infra_b"].fqdn,
     yandex_mdb_sharded_postgresql_cluster.spqr.hosts["infra_d"].fqdn,
+    yandex_mdb_sharded_postgresql_cluster.spqr.hosts["infra_e"].fqdn,
   ]
 }
 
 # -----------------------------------------------------------------------------
-# Network & Multi-AZ Subnets (ru-central1-a, ru-central1-b, ru-central1-d)
+# Network & Multi-AZ Subnets (ru-central1-a, ru-central1-d, ru-central1-e)
 # -----------------------------------------------------------------------------
 resource "yandex_vpc_network" "main" {
   name        = "${var.prefix}-net"
@@ -286,16 +286,16 @@ resource "yandex_mdb_sharded_postgresql_cluster" "spqr" {
       subnet_id        = yandex_vpc_subnet.az["a"].id
       assign_public_ip = false
     }
-    infra_b = {
-      type             = "INFRA"
-      zone             = local.zones.b.zone
-      subnet_id        = yandex_vpc_subnet.az["b"].id
-      assign_public_ip = false
-    }
     infra_d = {
       type             = "INFRA"
       zone             = local.zones.d.zone
       subnet_id        = yandex_vpc_subnet.az["d"].id
+      assign_public_ip = false
+    }
+    infra_e = {
+      type             = "INFRA"
+      zone             = local.zones.e.zone
+      subnet_id        = yandex_vpc_subnet.az["e"].id
       assign_public_ip = false
     }
   }

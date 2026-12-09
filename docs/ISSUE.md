@@ -6,14 +6,14 @@
 
 Когда база данных вырастает за пределы одного инстанса PostgreSQL, шардирование через SPQR снимает потолок масштабирования, но без ячеистой (cell-based) изоляции отказ одного шарда или зоны доступности способен обрушить все приложение целиком: зависающие запросы в недоступный шард быстро забивают общий пул соединений, а нешардированный scatter-gather запрос падает даже при двух живых шардах.
 
-В руководстве пользователь развернет воспроизводимый стенд в трех зонах доступности (`ru-central1-a/b/d`) и на практике проверит два эшелона отказоустойчивости:
+В руководстве пользователь развернет воспроизводимый стенд в трех зонах доступности (`ru-central1-a/d/e`) и на практике проверит два эшелона отказоустойчивости:
 1. Прозрачное переключение внутри шарда (Multi-AZ Managed PostgreSQL с `target_session_attrs=read-write`) и кворум 3 хостов `INFRA` Managed SPQR.
 2. Изоляцию радиуса поражения при полном отказе или TCP blackhole одного шарда (сравнение каскадного отказа в наивной конфигурации против сохранения 100% SLA на здоровых ячейках с Per-Cell Bulkhead, Circuit Breaker и публикацией событий деградации в Yandex Cloud Notification Service → YMQ).
 
 ## Стек сервисов
 
 - **Yandex Managed Service for SPQR** (`yandex_mdb_sharded_postgresql_cluster` + `yandex_mdb_sharded_postgresql_shard`, 3 хоста `INFRA` в 3 AZ, кворум QDB 2/3, диагностика через `spqr-console`).
-- **Yandex Managed Service for PostgreSQL** (3 шарда на гарантированных хостах `s3-c2-m8`; `shard-1` — 2 хоста в `ru-central1-a/b` для демонстрации внутришардового HA).
+- **Yandex Managed Service for PostgreSQL** (3 шарда на гарантированных хостах `s3-c2-m8`; `shard-1` — 2 хоста в `ru-central1-a/e` для демонстрации внутришардового HA).
 - **Yandex Compute Cloud + VPC** (3 подсети, раздельные Security Groups для каждого шарда, стендовый сервис на Python 3.12 / FastAPI / `psycopg` v3 с multi-host DSN).
 - **Yandex Monium** (наблюдаемость кластера SPQR и шардов).
 - **Yandex Cloud Notification Service + YMQ** (публикация переходов состояния ячейки `CELL_DEGRADED` / `CELL_RECOVERED`).

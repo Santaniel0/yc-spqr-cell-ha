@@ -22,6 +22,7 @@ def test_terraform_variables_forbid_burstable_and_configure_vm_defaults() -> Non
     assert variables["app_vm_zone"]["default"].strip('"') == "ru-central1-a"
     assert variables["vm_disk_type"]["default"].strip('"') == "network-hdd"
     assert variables["vm_disk_size_gb"]["default"] == 20
+    assert variables["spqr_admin_user"]["default"].strip('"') == "console_ops"
 
     vars_text = (ROOT / "infra" / "variables.tf").read_text(encoding="utf-8")
     assert '!= "0.0.0.0/0"' in vars_text
@@ -37,9 +38,9 @@ def test_terraform_main_topology_iam_and_outputs_contracts() -> None:
     outputs_text = (ROOT / "infra" / "outputs.tf").read_text(encoding="utf-8")
 
     # 3 AZs and 3 INFRA hosts
-    for zone in ("ru-central1-a", "ru-central1-b", "ru-central1-d"):
+    for zone in ("ru-central1-a", "ru-central1-d", "ru-central1-e"):
         assert zone in main_text
-    for host in ("infra_a", "infra_b", "infra_d"):
+    for host in ("infra_a", "infra_d", "infra_e"):
         assert host in main_text
 
     # Provider v0.228.0 bug workaround: omit default_route_behavior & default_target_session_attrs
@@ -105,7 +106,7 @@ def test_spqr_sql_key_ranges_created_descending_high_to_low() -> None:
         assert bounds == expected_bounds, f"{sql_name} key ranges must be descending: {bounds}"
         assert "CREATE DISTRIBUTION ds_tenants" in text
         assert "ATTACH RELATION tenant_orders DISTRIBUTION KEY tenant_id" in text
-        assert "user=spqr_admin" in text
+        assert "user=console_ops" in text
         assert "SHOW shards;" in text
         assert "SHOW key_ranges;" in text
         assert "SHOW pools;" in text

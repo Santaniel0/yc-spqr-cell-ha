@@ -1,0 +1,654 @@
+{
+  "date": "2026-12-09",
+  "folder_name": "lab-proj2-spqr",
+  "zones": [
+    "ru-central1-a",
+    "ru-central1-d",
+    "ru-central1-e"
+  ],
+  "spqr_hosts_count": 3,
+  "pg_shards_count": 3,
+  "deploy_findings": [
+    "Zone ru-central1-b rejects new MDB clusters in 2026 (no new resources can be created in zone ru-central1-b); deployed across active 3-AZ layout ru-central1-a, ru-central1-d, ru-central1-e.",
+    "Managed SPQR rejects usernames starting with prefix 'spqr' (user name 'spqr_admin' prefix is not allowed); switched default console admin user to 'console_ops'.",
+    "Shard1 Multi-AZ (2 hosts in a/e), shard2 (e), shard3 (d), SPQR 3 INFRA hosts (a/d/e), all s3-c2-m8; total 14 vCPU / 56 GiB MDB.",
+    "Live outage test proved psycopg v3 default Extended Query Protocol (ServerCursor Parse with $1) causes SPQR 3.2.0 to touch stopped shard1 even for cell-2/cell-3 queries (12.31s / 2 errors in 20 ops vs 0.29s / 0 errors with psycopg.ClientCursor). Using ClientCursor + dedicated per-cell ConnectionPool achieved 100.00% availability on cell-2 (250/250, p50 11.5ms, p95 19.9ms) and cell-3 (250/250, p50 10.5ms, p95 16.0ms) while shard1 was completely stopped (cell-1 fail-fast p50 1.9ms)."
+  ],
+  "experiments": {
+    "exp1_baseline": {
+      "status": "PASS",
+      "load": {
+        "base_url": "http://127.0.0.1:8080",
+        "rps": 60,
+        "duration_s": 15,
+        "shard_count": 3,
+        "summary": {
+          "cell-1": {
+            "total": 300,
+            "ok": 284,
+            "http_503": 16,
+            "timeouts_599": 0,
+            "other_errors": 0,
+            "by_state": {
+              "SHARD_ERROR": 1,
+              "OK": 284,
+              "BULKHEAD_FULL": 15
+            },
+            "success_pct": 94.67,
+            "p50_ms": 19.1,
+            "p95_ms": 52.8
+          },
+          "cell-2": {
+            "total": 300,
+            "ok": 299,
+            "http_503": 1,
+            "timeouts_599": 0,
+            "other_errors": 0,
+            "by_state": {
+              "OK": 299,
+              "SHARD_ERROR": 1
+            },
+            "success_pct": 99.67,
+            "p50_ms": 11.4,
+            "p95_ms": 27.1
+          },
+          "cell-3": {
+            "total": 300,
+            "ok": 300,
+            "http_503": 0,
+            "timeouts_599": 0,
+            "other_errors": 0,
+            "by_state": {
+              "OK": 300
+            },
+            "success_pct": 100.0,
+            "p50_ms": 15.8,
+            "p95_ms": 26.8
+          }
+        }
+      },
+      "direct_shard_counts": {
+        "shard1": "284|1|100",
+        "shard2": "299|1001|1100",
+        "shard3": "300|2001|2100"
+      }
+    },
+    "exp2_shard1_ha_failover": {
+      "status": "PASS",
+      "failover": {
+        "duration_s": 51.32,
+        "status": "OK",
+        "output": "id: c9q2ghlauc2rohsre79p\nfolder_id: b1g2cnfjmf3fg318q43f\ncreated_at: \"2026-12-09T08:36:28.358926Z\"\nname: spqr-cell-shard1\ndescription: PostgreSQL data shard shard1 (tenants 1..1000)\nlabels:\n  managed: terraform\n  project: spqr-cell-architecture\n  shard: shard1\nenvironment: PRODUCTION\nmonitoring:\n  -"
+      },
+      "load": {
+        "base_url": "http://127.0.0.1:8080",
+        "rps": 30,
+        "duration_s": 110,
+        "shard_count": 3,
+        "summary": {
+          "cell-1": {
+            "total": 1100,
+            "ok": 954,
+            "http_503": 146,
+            "timeouts_599": 0,
+            "other_errors": 0,
+            "by_state": {
+              "OK": 954,
+              "BULKHEAD_FULL": 10,
+              "SHARD_ERROR": 8,
+              "CIRCUIT_OPEN": 128
+            },
+            "success_pct": 86.73,
+            "p50_ms": 21.8,
+            "p95_ms": 36.6
+          },
+          "cell-2": {
+            "total": 1100,
+            "ok": 1100,
+            "http_503": 0,
+            "timeouts_599": 0,
+            "other_errors": 0,
+            "by_state": {
+              "OK": 1100
+            },
+            "success_pct": 100.0,
+            "p50_ms": 11.8,
+            "p95_ms": 20.3
+          },
+          "cell-3": {
+            "total": 1100,
+            "ok": 1100,
+            "http_503": 0,
+            "timeouts_599": 0,
+            "other_errors": 0,
+            "by_state": {
+              "OK": 1100
+            },
+            "success_pct": 100.0,
+            "p50_ms": 11.7,
+            "p95_ms": 22.3
+          }
+        }
+      }
+    },
+    "exp3_infra_quorum": {
+      "status": "PASS",
+      "blocked_fqdn": "rc1a-rj39n42sdtgi7eu7.mdb.yandexcloud.net",
+      "blocked_ip": "10.20.1.20",
+      "single_fqdn_rc": 2,
+      "single_fqdn_elapsed_s": 2.25,
+      "single_fqdn_err": "psql: error: connection to server at \"rc1a-rj39n42sdtgi7eu7.mdb.yandexcloud.net\" (10.20.1.20), port 6432 failed: timeout expired",
+      "multihost_rc": 0,
+      "multihost_elapsed_s": 0.32,
+      "multihost_out": "14",
+      "load_under_2of3_infra": {
+        "base_url": "http://127.0.0.1:8080",
+        "rps": 30,
+        "duration_s": 15,
+        "shard_count": 3,
+        "summary": {
+          "cell-1": {
+            "total": 150,
+            "ok": 148,
+            "http_503": 2,
+            "timeouts_599": 0,
+            "other_errors": 0,
+            "by_state": {
+              "OK": 148,
+              "SHARD_ERROR": 2
+            },
+            "success_pct": 98.67,
+            "p50_ms": 24.3,
+            "p95_ms": 34.4
+          },
+          "cell-2": {
+            "total": 150,
+            "ok": 149,
+            "http_503": 1,
+            "timeouts_599": 0,
+            "other_errors": 0,
+            "by_state": {
+              "OK": 149,
+              "SHARD_ERROR": 1
+            },
+            "success_pct": 99.33,
+            "p50_ms": 14.1,
+            "p95_ms": 25.0
+          },
+          "cell-3": {
+            "total": 150,
+            "ok": 149,
+            "http_503": 1,
+            "timeouts_599": 0,
+            "other_errors": 0,
+            "by_state": {
+              "OK": 149,
+              "SHARD_ERROR": 1
+            },
+            "success_pct": 99.33,
+            "p50_ms": 15.8,
+            "p95_ms": 24.2
+          }
+        }
+      }
+    },
+    "exp4_blackhole_isolation": {
+      "status": "PASS",
+      "sg_shard1_id": "enpk09pqer061qgkh3fj",
+      "removed_rule_id": "enpuc2hn9ai571nn1tld",
+      "naive_mode_true": {
+        "base_url": "http://127.0.0.1:8080",
+        "rps": 30,
+        "duration_s": 20,
+        "shard_count": 3,
+        "summary": {
+          "cell-1": {
+            "total": 200,
+            "ok": 0,
+            "http_503": 187,
+            "timeouts_599": 13,
+            "other_errors": 0,
+            "by_state": {
+              "BULKHEAD_FULL": 186,
+              "SHARD_ERROR": 1,
+              "CLIENT_TIMEOUT": 13
+            },
+            "success_pct": 0.0,
+            "p50_ms": 52.0,
+            "p95_ms": 4004.0
+          },
+          "cell-2": {
+            "total": 200,
+            "ok": 6,
+            "http_503": 185,
+            "timeouts_599": 9,
+            "other_errors": 0,
+            "by_state": {
+              "OK": 6,
+              "BULKHEAD_FULL": 185,
+              "CLIENT_TIMEOUT": 9
+            },
+            "success_pct": 3.0,
+            "p50_ms": 52.0,
+            "p95_ms": 3277.7
+          },
+          "cell-3": {
+            "total": 200,
+            "ok": 6,
+            "http_503": 185,
+            "timeouts_599": 9,
+            "other_errors": 0,
+            "by_state": {
+              "BULKHEAD_FULL": 184,
+              "SHARD_ERROR": 1,
+              "CLIENT_TIMEOUT": 9,
+              "OK": 6
+            },
+            "success_pct": 3.0,
+            "p50_ms": 52.0,
+            "p95_ms": 2747.8
+          }
+        }
+      },
+      "spqr_pools_during_blackhole": "    pool_id     | pool_router | pool_db | pool_usr |                   pool_host                    | used_connections | idle_connections | queue_residual_size | discard_count | acquire_count | reuse_count \n----------------+-------------+---------+----------+------------------------------------------------+------------------+------------------+---------------------+---------------+---------------+-------------\n 0x2199f9c08c80 | unknown     | appdb   | appuser  | rc1a-lbmjihiq8mlquuph.mdb.yandexcloud.net:6432 | 0                | 0                | 50                  | 4             | 262           | 258\n 0x2199f9dde000 | unknown     | appdb   | appuser  | rc1e-np7ag9bv4u6gustd.mdb.yandexcloud.net:6432 | 0                | 2                | 50                  | 0             | 935           | 933\n 0x2199f9b960a0 | unknown     | appdb   | appuser  | rc1e-lflgcr09fds0n1ne.mdb.yandexcloud.net:6432 | 0                | 0                | 45                  | 3             | 469           | 466\n 0x2199f9dde960 | unknown     | appdb   | appuser  | rc1d-g8sde1cm8dvjkka6.mdb.yandexcloud.net:6432 | 0                | 3                | 50                  | 0             | 1174          | 1171\n(4 rows)\n\n",
+      "naive_mode_false": {
+        "base_url": "http://127.0.0.1:8080",
+        "rps": 30,
+        "duration_s": 25,
+        "shard_count": 3,
+        "summary": {
+          "cell-1": {
+            "total": 250,
+            "ok": 238,
+            "http_503": 10,
+            "timeouts_599": 2,
+            "other_errors": 0,
+            "by_state": {
+              "OK": 238,
+              "SHARD_ERROR": 1,
+              "CLIENT_TIMEOUT": 2,
+              "BULKHEAD_FULL": 9
+            },
+            "success_pct": 95.2,
+            "p50_ms": 24.7,
+            "p95_ms": 73.8
+          },
+          "cell-2": {
+            "total": 250,
+            "ok": 247,
+            "http_503": 1,
+            "timeouts_599": 2,
+            "other_errors": 0,
+            "by_state": {
+              "SHARD_ERROR": 1,
+              "OK": 247,
+              "CLIENT_TIMEOUT": 2
+            },
+            "success_pct": 98.8,
+            "p50_ms": 13.9,
+            "p95_ms": 25.5
+          },
+          "cell-3": {
+            "total": 250,
+            "ok": 250,
+            "http_503": 0,
+            "timeouts_599": 0,
+            "other_errors": 0,
+            "by_state": {
+              "OK": 250
+            },
+            "success_pct": 100.0,
+            "p50_ms": 14.3,
+            "p95_ms": 24.7
+          }
+        }
+      },
+      "metrics_during_blackhole": {},
+      "scatter_under_blackhole": {
+        "rc": 0,
+        "out": "SET",
+        "err": ""
+      },
+      "recovery_after_restore": {
+        "base_url": "http://127.0.0.1:8080",
+        "rps": 30,
+        "duration_s": 12,
+        "shard_count": 3,
+        "summary": {
+          "cell-1": {
+            "total": 120,
+            "ok": 120,
+            "http_503": 0,
+            "timeouts_599": 0,
+            "other_errors": 0,
+            "by_state": {
+              "OK": 120
+            },
+            "success_pct": 100.0,
+            "p50_ms": 23.9,
+            "p95_ms": 57.8
+          },
+          "cell-2": {
+            "total": 120,
+            "ok": 120,
+            "http_503": 0,
+            "timeouts_599": 0,
+            "other_errors": 0,
+            "by_state": {
+              "OK": 120
+            },
+            "success_pct": 100.0,
+            "p50_ms": 12.7,
+            "p95_ms": 102.7
+          },
+          "cell-3": {
+            "total": 120,
+            "ok": 120,
+            "http_503": 0,
+            "timeouts_599": 0,
+            "other_errors": 0,
+            "by_state": {
+              "OK": 120
+            },
+            "success_pct": 100.0,
+            "p50_ms": 14.3,
+            "p95_ms": 25.2
+          }
+        }
+      },
+      "metrics_after_recovery": {},
+      "ymq_cns_events": [
+        {
+          "event": "CELL_RECOVERED",
+          "cell_id": "cell-1",
+          "old_state": "HALF_OPEN",
+          "new_state": "CLOSED",
+          "reason": "Half-open probe succeeded",
+          "emitted_at": "2026-12-09T09:06:50.116782+00:00"
+        },
+        {
+          "event": "CELL_DEGRADED",
+          "cell_id": "cell-1",
+          "old_state": "CLOSED",
+          "new_state": "OPEN",
+          "reason": "DatabaseError: shard shard1: failed to find primary within host rc1a-lbmjihiq8mlquuph.mdb.yandexcloud.net:6432: replica",
+          "emitted_at": "2026-12-09T09:06:37.141323+00:00"
+        }
+      ],
+      "naive_mode_false_shard1_stopped": {
+        "base_url": "http://127.0.0.1:8080",
+        "rps": 30,
+        "duration_s": 25,
+        "shard_count": 3,
+        "summary": {
+          "cell-1": {
+            "total": 250,
+            "ok": 0,
+            "http_503": 246,
+            "timeouts_599": 4,
+            "other_errors": 0,
+            "by_state": {
+              "BULKHEAD_FULL": 10,
+              "SHARD_ERROR": 10,
+              "CIRCUIT_OPEN": 226,
+              "CLIENT_TIMEOUT": 4
+            },
+            "success_pct": 0.0,
+            "p50_ms": 1.9,
+            "p95_ms": 1502.5
+          },
+          "cell-2": {
+            "total": 250,
+            "ok": 2,
+            "http_503": 247,
+            "timeouts_599": 1,
+            "other_errors": 0,
+            "by_state": {
+              "OK": 2,
+              "BULKHEAD_FULL": 7,
+              "SHARD_ERROR": 12,
+              "CIRCUIT_OPEN": 228,
+              "CLIENT_TIMEOUT": 1
+            },
+            "success_pct": 0.8,
+            "p50_ms": 1.9,
+            "p95_ms": 1502.4
+          },
+          "cell-3": {
+            "total": 250,
+            "ok": 1,
+            "http_503": 248,
+            "timeouts_599": 1,
+            "other_errors": 0,
+            "by_state": {
+              "SHARD_ERROR": 12,
+              "BULKHEAD_FULL": 7,
+              "CIRCUIT_OPEN": 229,
+              "OK": 1,
+              "CLIENT_TIMEOUT": 1
+            },
+            "success_pct": 0.4,
+            "p50_ms": 1.9,
+            "p95_ms": 931.2
+          }
+        }
+      },
+      "scatter_under_shard1_stopped": {
+        "rc": 1,
+        "out": "",
+        "err": "ERROR:  shard shard1: failed to find primary within \nQUERY:  SELECT /* __spqr__scatter_query: true */ count(*) FROM tenant_orders;"
+      },
+      "cell2_query_under_shard1_stopped": {
+        "rc": 0,
+        "out": "20"
+      },
+      "ymq_cns_events_shard1_stopped": [
+        {
+          "event": "CELL_DEGRADED",
+          "cell_id": "cell-2",
+          "old_state": "CLOSED",
+          "new_state": "OPEN",
+          "reason": "PoolTimeout: couldn't get a connection after 1.50 sec",
+          "emitted_at": "2026-12-09T09:13:26.831412+00:00"
+        },
+        {
+          "event": "CELL_DEGRADED",
+          "cell_id": "cell-3",
+          "old_state": "CLOSED",
+          "new_state": "OPEN",
+          "reason": "PoolTimeout: couldn't get a connection after 1.50 sec",
+          "emitted_at": "2026-12-09T09:13:26.763291+00:00"
+        },
+        {
+          "event": "CELL_DEGRADED",
+          "cell_id": "cell-1",
+          "old_state": "CLOSED",
+          "new_state": "OPEN",
+          "reason": "PoolTimeout: couldn't get a connection after 1.50 sec",
+          "emitted_at": "2026-12-09T09:13:26.996584+00:00"
+        }
+      ],
+      "client_cursor_vs_server_cursor_probe": {
+        "server_cursor_extended": {
+          "ok": 18,
+          "total": 20,
+          "errors": 2,
+          "elapsed_s": 12.31,
+          "error_sample": "shard shard1: failed to find primary within"
+        },
+        "client_cursor_simple": {
+          "ok": 20,
+          "total": 20,
+          "errors": 0,
+          "elapsed_s": 0.29
+        }
+      },
+      "naive_mode_false_final_isolated": {
+        "base_url": "http://127.0.0.1:8080",
+        "rps": 30,
+        "duration_s": 25,
+        "shard_count": 3,
+        "summary": {
+          "cell-1": {
+            "total": 250,
+            "ok": 0,
+            "http_503": 242,
+            "timeouts_599": 8,
+            "other_errors": 0,
+            "by_state": {
+              "BULKHEAD_FULL": 24,
+              "SHARD_ERROR": 6,
+              "CIRCUIT_OPEN": 212,
+              "CLIENT_TIMEOUT": 8
+            },
+            "success_pct": 0.0,
+            "p50_ms": 1.9,
+            "p95_ms": 1502.3
+          },
+          "cell-2": {
+            "total": 250,
+            "ok": 250,
+            "http_503": 0,
+            "timeouts_599": 0,
+            "other_errors": 0,
+            "by_state": {
+              "OK": 250
+            },
+            "success_pct": 100.0,
+            "p50_ms": 11.5,
+            "p95_ms": 19.9
+          },
+          "cell-3": {
+            "total": 250,
+            "ok": 250,
+            "http_503": 0,
+            "timeouts_599": 0,
+            "other_errors": 0,
+            "by_state": {
+              "OK": 250
+            },
+            "success_pct": 100.0,
+            "p50_ms": 10.5,
+            "p95_ms": 16.0
+          }
+        }
+      },
+      "health_cells_final_isolated": {
+        "naive_mode": false,
+        "naive_shared_pool": {
+          "max_concurrency": 12,
+          "inflight": 0,
+          "rejected": 0
+        },
+        "cells": {
+          "cell-1": {
+            "circuit_breaker": {
+              "state": "HALF_OPEN",
+              "epoch": 3,
+              "consecutive_failures": 6,
+              "degraded_trips": 1,
+              "half_open_inflight": 0,
+              "retry_after_s": 0.0
+            },
+            "bulkhead": {
+              "max_concurrency": 8,
+              "inflight": 0,
+              "rejected": 24
+            },
+            "counters": {
+              "ok": 0,
+              "errors": 14,
+              "fast_rejected": 236
+            }
+          },
+          "cell-2": {
+            "circuit_breaker": {
+              "state": "CLOSED",
+              "epoch": 0,
+              "consecutive_failures": 0,
+              "degraded_trips": 0,
+              "half_open_inflight": 0,
+              "retry_after_s": 0.0
+            },
+            "bulkhead": {
+              "max_concurrency": 8,
+              "inflight": 0,
+              "rejected": 0
+            },
+            "counters": {
+              "ok": 250,
+              "errors": 0,
+              "fast_rejected": 0
+            }
+          },
+          "cell-3": {
+            "circuit_breaker": {
+              "state": "CLOSED",
+              "epoch": 0,
+              "consecutive_failures": 0,
+              "degraded_trips": 0,
+              "half_open_inflight": 0,
+              "retry_after_s": 0.0
+            },
+            "bulkhead": {
+              "max_concurrency": 8,
+              "inflight": 0,
+              "rejected": 0
+            },
+            "counters": {
+              "ok": 250,
+              "errors": 0,
+              "fast_rejected": 0
+            }
+          }
+        }
+      },
+      "ymq_cns_events_final_isolated": [
+        {
+          "event": "CELL_DEGRADED",
+          "cell_id": "cell-1",
+          "old_state": "CLOSED",
+          "new_state": "OPEN",
+          "reason": "PoolTimeout: couldn't get a connection after 1.50 sec",
+          "emitted_at": "2026-12-09T09:17:59.922366+00:00"
+        }
+      ]
+    },
+    "exp5_scatter_block": {
+      "status": "PASS",
+      "single_shard_cell2": {
+        "rc": 0,
+        "out": "SET",
+        "err": ""
+      },
+      "blocked_unattached_table": {
+        "rc": 1,
+        "out": "",
+        "err": "ERROR:  distribution for relation \"unattached_test\" not found\nQUERY:  CREATE TABLE IF NOT EXISTS unattached_test (id int);"
+      },
+      "unsharded_distributed_default": {
+        "rc": 0,
+        "out": "unsharded_count \n-----------------\n            1744\n            1924\n            1928\n(3 rows)",
+        "err": ""
+      },
+      "scatter_healthy": {
+        "rc": 0,
+        "out": "scatter_total \n---------------\n          1744\n          1924\n          1928\n(3 rows)",
+        "err": ""
+      },
+      "execute_on_shard2": {
+        "rc": 0,
+        "out": "shard2_direct_count \n---------------------\n                1924\n(1 row)",
+        "err": ""
+      }
+    }
+  },
+  "cns_setup": {
+    "status": "PASS",
+    "subscription_protocol": "sqs"
+  },
+  "spqr_console_setup": {
+    "rc": 0,
+    "output": " shard  \n--------\n shard1\n shard2\n shard3\n(3 rows)\n\n"
+  }
+}

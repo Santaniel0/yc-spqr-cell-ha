@@ -99,13 +99,13 @@ variable "db_user" {
 }
 
 variable "spqr_admin_user" {
-  description = "Dedicated Managed SPQR console admin user (must not use reserved names such as admin or postgres)."
+  description = "Dedicated Managed SPQR console admin user (must not use reserved names or the forbidden 'spqr' prefix)."
   type        = string
-  default     = "spqr_admin"
+  default     = "console_ops"
 
   validation {
-    condition     = !contains(["admin", "repl", "monitor", "postgres", "mdb_admin", "mdb_monitor", "mdb_replication"], lower(var.spqr_admin_user))
-    error_message = "spqr_admin_user must not use a reserved Managed SPQR username."
+    condition     = !contains(["admin", "repl", "monitor", "postgres", "mdb_admin", "mdb_monitor", "mdb_replication"], lower(var.spqr_admin_user)) && !startswith(lower(var.spqr_admin_user), "spqr")
+    error_message = "spqr_admin_user must not use a reserved Managed SPQR username or start with the forbidden 'spqr' prefix."
   }
 }
 

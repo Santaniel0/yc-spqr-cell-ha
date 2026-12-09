@@ -14,7 +14,7 @@ output "spqr_cluster_name" {
 }
 
 output "spqr_infra_fqdns" {
-  description = "FQDNs of all 3 SPQR INFRA hosts across ru-central1-a, b, d."
+  description = "FQDNs of all 3 SPQR INFRA hosts across ru-central1-a, d, e."
   value       = local.spqr_infra_fqdns
 }
 

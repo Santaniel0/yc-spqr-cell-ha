@@ -1,6 +1,6 @@
 -- Run via psql connected to SPQR admin console using the dedicated admin user (grants = ["admin"]):
 --   PGPASSWORD="<spqr_admin_password>" psql \
---     "host=<SPQR_INFRA_FQDN> port=6432 sslmode=verify-full sslrootcert=~/.postgresql/root.crt dbname=spqr-console user=spqr_admin" \
+--     "host=<SPQR_INFRA_FQDN> port=6432 sslmode=verify-full sslrootcert=~/.postgresql/root.crt dbname=spqr-console user=console_ops" \
 --     -f /opt/spqr-cell/sql/spqr_setup.sql
 --
 -- 1. Create ranged distribution on integer tenant_id

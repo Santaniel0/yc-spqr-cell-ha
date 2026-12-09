@@ -1,7 +1,7 @@
 -- Two-shard (budget/quota) variant when Terraform is deployed with shard_count = 2.
 -- Run via psql connected to SPQR admin console using the dedicated admin user (grants = ["admin"]):
 --   PGPASSWORD="<spqr_admin_password>" psql \
---     "host=<SPQR_INFRA_FQDN> port=6432 sslmode=verify-full sslrootcert=~/.postgresql/root.crt dbname=spqr-console user=spqr_admin" \
+--     "host=<SPQR_INFRA_FQDN> port=6432 sslmode=verify-full sslrootcert=~/.postgresql/root.crt dbname=spqr-console user=console_ops" \
 --     -f /opt/spqr-cell/sql/spqr_setup_2shards.sql
 
 CREATE DISTRIBUTION ds_tenants COLUMN TYPES integer;

@@ -7,8 +7,8 @@ from app.dsn import active_cells, build_spqr_dsn, tenant_to_cell, tenant_to_shar
 
 THREE_HOSTS = (
     "rc1a-infra1.mdb.yandexcloud.net",
-    "rc1b-infra2.mdb.yandexcloud.net",
-    "rc1d-infra3.mdb.yandexcloud.net",
+    "rc1d-infra2.mdb.yandexcloud.net",
+    "rc1e-infra3.mdb.yandexcloud.net",
 )
 
 
@@ -22,7 +22,7 @@ def test_multihost_dsn_enforces_read_write_tls_and_tcp_timeouts() -> None:
         tcp_user_timeout_ms=3000,
     )
     assert (
-        "host=rc1a-infra1.mdb.yandexcloud.net,rc1b-infra2.mdb.yandexcloud.net,rc1d-infra3.mdb.yandexcloud.net"
+        "host=rc1a-infra1.mdb.yandexcloud.net,rc1d-infra2.mdb.yandexcloud.net,rc1e-infra3.mdb.yandexcloud.net"
         in dsn
     )
     assert "port=6432" in dsn
@@ -40,14 +40,14 @@ def test_multihost_dsn_enforces_read_write_tls_and_tcp_timeouts() -> None:
 
 def test_naive_single_host_dsn_uses_only_first_host() -> None:
     dsn = build_spqr_dsn(
-        ["rc1a-infra1.mdb.yandexcloud.net", "rc1b-infra2.mdb.yandexcloud.net"],
+        ["rc1a-infra1.mdb.yandexcloud.net", "rc1d-infra2.mdb.yandexcloud.net"],
         dbname="appdb",
         user="appuser",
         naive_single_host=True,
         tcp_user_timeout_ms=0,
     )
     assert "host=rc1a-infra1.mdb.yandexcloud.net " in dsn
-    assert "rc1b-infra2" not in dsn
+    assert "rc1d-infra2" not in dsn
     assert "load_balance_hosts" not in dsn
     assert "target_session_attrs=read-write" in dsn
     assert "tcp_user_timeout" not in dsn

@@ -17,6 +17,7 @@ packages:
 
 write_files:
   - path: /etc/spqr-cell/config.env.template
+    defer: true
     permissions: '0640'
     owner: ubuntu:ubuntu
     content: |
@@ -48,6 +49,7 @@ write_files:
       AWS_SECRET_ACCESS_KEY=
 
   - path: /etc/systemd/system/spqr-cell-api.service
+    defer: true
     permissions: '0644'
     content: |
       [Unit]

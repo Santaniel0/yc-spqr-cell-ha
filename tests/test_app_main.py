@@ -14,8 +14,8 @@ from app.config import AppConfig
 
 THREE_HOSTS = (
     "rc1a-infra1.mdb.yandexcloud.net",
-    "rc1b-infra2.mdb.yandexcloud.net",
-    "rc1d-infra3.mdb.yandexcloud.net",
+    "rc1d-infra2.mdb.yandexcloud.net",
+    "rc1e-infra3.mdb.yandexcloud.net",
 )
 
 

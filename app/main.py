@@ -52,6 +52,20 @@ class ModeUpdateRequest(BaseModel):
     reset_breakers: bool = False
 
 
+def _open_cursor(conn: Any, *, naive_mode: bool) -> Any:
+    """Use ClientCursor in isolated mode so SPQR sees literal sharding keys before Parse."""
+    conn_cls = getattr(psycopg, "Connection", None)
+    client_cursor_cls = getattr(psycopg, "ClientCursor", None)
+    if (
+        not naive_mode
+        and conn_cls is not None
+        and client_cursor_cls is not None
+        and isinstance(conn, conn_cls)
+    ):
+        return client_cursor_cls(conn, row_factory=dict_row)
+    return conn.cursor(row_factory=dict_row)
+
+
 def _is_transient_db_error(exc: Exception) -> bool:
     """Retry transient failover/disconnect errors on idempotent queries, never timeouts."""
     if isinstance(exc, PoolTimeout) or type(exc).__name__ == "PoolTimeout":
@@ -95,9 +109,10 @@ class SpqrCellAppState:
             on_transition=self.notifier.publish_transition,
         )
         self.pool: Any | None = None
+        self.cell_pools: dict[str, Any] = {}
 
-    def _build_pool(self, cfg: AppConfig) -> Any:
-        dsn = build_spqr_dsn(
+    def _build_dsn(self, cfg: AppConfig) -> str:
+        return build_spqr_dsn(
             cfg.spqr_hosts,
             dbname=cfg.spqr_dbname,
             user=cfg.spqr_user,
@@ -113,56 +128,88 @@ class SpqrCellAppState:
             naive_single_host=cfg.naive_mode,
             target_session_attrs=cfg.target_session_attrs,
         )
-        max_size = (
-            cfg.naive_pool_max_size
-            if cfg.naive_mode
-            else cfg.cell_max_concurrency * cfg.shard_count + 4
-        )
-        pool = self._pool_factory(
-            conninfo=dsn,
-            min_size=2,
-            max_size=max_size,
-            timeout=15.0 if cfg.naive_mode else 1.5,
-            open=True,
-        )
+
+    def _build_pools(self, cfg: AppConfig) -> tuple[Any, dict[str, Any]]:
+        dsn = self._build_dsn(cfg)
+        if cfg.naive_mode:
+            pool = self._pool_factory(
+                conninfo=dsn,
+                min_size=2,
+                max_size=cfg.naive_pool_max_size,
+                timeout=15.0,
+                open=True,
+            )
+            logger.info(
+                "Opened shared SPQR pool (naive_mode=True, hosts=1, max_size=%d, target_session_attrs=%s)",
+                cfg.naive_pool_max_size,
+                cfg.target_session_attrs,
+            )
+            return pool, {}
+
+        per_cell_max = cfg.cell_max_concurrency + 2
+        per_cell_min = min(4, cfg.cell_max_concurrency)
+        cell_pools: dict[str, Any] = {}
+        try:
+            for cid in active_cells(cfg.shard_count):
+                cell_pools[cid] = self._pool_factory(
+                    conninfo=dsn,
+                    min_size=per_cell_min,
+                    max_size=per_cell_max,
+                    timeout=1.5,
+                    open=True,
+                )
+        except Exception:
+            for p in cell_pools.values():
+                p.close()
+            raise
+        default_pool = cell_pools[active_cells(cfg.shard_count)[-1]]
         logger.info(
-            "Opened SPQR pool (naive_mode=%s, hosts=%d, max_size=%d, target_session_attrs=%s)",
-            cfg.naive_mode,
-            1 if cfg.naive_mode else len(cfg.spqr_hosts),
-            max_size,
+            "Opened per-cell SPQR pools (naive_mode=False, cells=%d, hosts=%d, per_cell_max=%d, target_session_attrs=%s)",
+            len(cell_pools),
+            len(cfg.spqr_hosts),
+            per_cell_max,
             cfg.target_session_attrs,
         )
-        return pool
+        return default_pool, cell_pools
 
-    def get_pool(self) -> Any:
+    def get_pool(self, cell_id: str | None = None) -> Any:
         with self._pool_lock:
+            if cell_id and cell_id in self.cell_pools:
+                return self.cell_pools[cell_id]
             pool = self.pool
         if pool is None:
             raise RuntimeError("SPQR connection pool is not initialized")
         return pool
 
+    def _close_pool_set(self, pool: Any | None, cell_pools: dict[str, Any]) -> None:
+        closed_ids: set[int] = set()
+        for p in list(cell_pools.values()) + ([pool] if pool is not None else []):
+            if id(p) not in closed_ids:
+                closed_ids.add(id(p))
+                p.close()
+
     def open_pool(self) -> None:
-        new_pool = self._build_pool(self.config)
+        new_pool, new_cell_pools = self._build_pools(self.config)
         with self._pool_lock:
-            old_pool, self.pool = self.pool, new_pool
-        if old_pool is not None:
-            old_pool.close()
+            old_pool, old_cell_pools = self.pool, self.cell_pools
+            self.pool, self.cell_pools = new_pool, new_cell_pools
+        self._close_pool_set(old_pool, old_cell_pools)
 
     def swap_pool(self, new_config: AppConfig) -> None:
-        """Atomically replace the connection pool under lock; keeps old pool if open fails."""
-        new_pool = self._build_pool(new_config)
+        """Atomically replace connection pools under lock; keeps old pools if open fails."""
+        new_pool, new_cell_pools = self._build_pools(new_config)
         with self._pool_lock:
-            old_pool, self.pool = self.pool, new_pool
+            old_pool, old_cell_pools = self.pool, self.cell_pools
+            self.pool, self.cell_pools = new_pool, new_cell_pools
             self.config = new_config
             self.manager.set_naive_mode(new_config.naive_mode)
-        if old_pool is not None:
-            old_pool.close()
+        self._close_pool_set(old_pool, old_cell_pools)
 
     def close_pool(self) -> None:
         with self._pool_lock:
-            old_pool, self.pool = self.pool, None
-        if old_pool is not None:
-            old_pool.close()
+            old_pool, old_cell_pools = self.pool, self.cell_pools
+            self.pool, self.cell_pools = None, {}
+        self._close_pool_set(old_pool, old_cell_pools)
 
     def close(self) -> None:
         self.close_pool()
@@ -226,10 +273,10 @@ def create_app(
         started = time.perf_counter()
 
         def _db_write() -> dict[str, Any]:
-            pool = state.get_pool()
+            pool = state.get_pool(cell_id)
             with pool.connection() as conn:
                 conn.autocommit = True
-                with conn.cursor(row_factory=dict_row) as cur:
+                with _open_cursor(conn, naive_mode=cfg.naive_mode) as cur:
                     cur.execute(
                         """
                         INSERT INTO tenant_orders (tenant_id, order_id, amount_cents, payload)
@@ -298,10 +345,10 @@ def create_app(
         started = time.perf_counter()
 
         def _db_read() -> list[dict[str, Any]]:
-            pool = state.get_pool()
+            pool = state.get_pool(cell_id)
             with pool.connection() as conn:
                 conn.autocommit = True
-                with conn.cursor(row_factory=dict_row) as cur:
+                with _open_cursor(conn, naive_mode=cfg.naive_mode) as cur:
                     cur.execute(
                         """
                         SELECT tenant_id, order_id, amount_cents, payload
